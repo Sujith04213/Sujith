@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Vehicle Loading & Packing List</title>
+
+  <!-- Excel + QR Libraries -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <!-- INTERNAL CSS -->
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #fafafa; }
+    h1 { margin-bottom: 10px; }
+    h2 { margin-top: 25px; }
+    label { display: inline-block; width: 140px; font-weight: bold; }
+    input { padding: 6px; margin-bottom: 8px; border: 1px solid #ccc; border-radius: 4px; }
+    button { padding: 7px 14px; margin: 5px 0; cursor: pointer; background: #0078ff; color: white; border: none; border-radius: 4px; }
+    button:hover { background: #005fcc; }
+    .section { border: 1px solid #ddd; padding: 12px; margin-bottom: 20px; border-radius: 4px; background: white; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; background: white; }
+    th, td { border: 1px solid #ccc; padding: 6px 8px; }
+    th { background: #f0f0f0; font-weight: bold; }
+
+    .delete-btn { background: red; color: white; border: none; padding: 3px 8px; cursor: pointer; border-radius: 3px; }
+    .delete-btn:hover { background: darkred; }
+
+    .link-btn { color: blue; text-decoration: underline; cursor: pointer; background: none; border: none; }
+
+    .duplicate-row { background-color: #ffb3b3 !important; }
+
+    #qr-reader { margin-top: 10px; border: 2px solid #0078ff; border-radius: 6px; padding: 5px; background: #ffffff; }
+  </style>
+</head>
+
+<body>
+
+<h1>Vehicle Loading & Packing List</h1>
+
+<!-- VEHICLE SECTION -->
+<div class="section">
+  <h2>Vehicle Details</h2>
+
+  <label>Vehicle Number:</label>
+  <input id="vehicleNumber"><br>
+
+  <label>Destination:</label>
+  <input id="destination"><br>
+
+  <label>Customer:</label>
+  <input id="customer"><br>
+
+  <label>Status:</label>
+  <input id="status" value="Loading" readonly><br>
+
+  <label>Start Time:</label>
+  <input id="startTime" readonly><br>
+
+  <label>End Time:</label>
+  <input id="endTime" readonly><br>
+
+  <button onclick="startVehicle()">Start Vehicle</button>
+</div>
+
+<!-- ROLLS SECTION -->
+<div class="section">
+  <h2>Add Rolls</h2>
+
+  <button onclick="startQR()">Scan QR Code</button>
+  <div id="qr-reader" style="width:320px; display:none;"></div>
+
+  <label>Roll No:</label>
+  <input id="rollNo"><br>
+
+  <label>Product Name:</label>
+  <input id="productName" style="width:400px;"><br>
+
+  <label>Size:</label>
+  <input id="size"><br>
+
+  <label>GSM:</label>
+  <input id="gsm"><br>
+
+  <label>MTR:</label>
+  <input id="mtr"><br>
+
+  <label>Gross Weight:</label>
+  <input id="gross"><br>
+
+  <label>Net Weight:</label>
+  <input id="net"><br>
+
+  <label>Tare Weight:</label>
+  <input id="tare" readonly><br>
+
+  <label>SQ Mtrs:</label>
+  <input id="sqm"><br>
+
+  <button onclick="addRoll()">Add Roll</button>
+
+  <h3>Loaded Rolls</h3>
+  <h4 id="loadedProductHeader" style="margin-top:-10px; color:#444;"></h4>
+
+  <table>
+    <thead>
+      <tr>
+        <th>S.No.</th>
+        <th>Roll No</th>
+        <th>MTR</th>
+        <th>Gross</th>
+        <th>Tare</th>
+        <th>Net</th>
+        <th>SQ Mtr</th>
+        <th>Delete</th>
+      </tr>
+    </thead>
+    <tbody id="rollsTable"></tbody>
+  </table>
+</div>
+
+<!-- FINISH SECTION -->
+<div class="section">
+  <h2>Finish</h2>
+  <button onclick="markAsLoaded()">Mark as Loaded</button>
+</div>
+
+<!-- DOWNLOAD SECTION -->
+<div class="section">
+  <h2>Download</h2>
+  <button onclick="downloadOnly()">Download Excel</button>
+</div>
+
+<!-- HISTORY SECTION -->
+<div class="section">
+  <h2>Vehicle Loaded History</h2>
+
+  <label>Search:</label><br>
+
+  <input id="searchDate" placeholder="Date (dd/mm/yyyy)" oninput="searchHistory()" style="width:180px;">
+  <input id="searchCustomer" placeholder="Customer" oninput="searchHistory()" style="width:180px;">
+  <input id="searchDestination" placeholder="Destination" oninput="searchHistory()" style="width:180px;">
+  <input id="searchProduct" placeholder="Product" oninput="searchHistory()" style="width:180px;">
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Vehicle No</th>
+        <th>Destination</th>
+        <th>Customer</th>
+        <th>Product</th>
+        <th>Size</th>
+        <th>GSM</th>
+        <th>Total Rolls</th>
+        <th>View Details</th>
+      </tr>
+    </thead>
+    <tbody id="historyTable"></tbody>
+  </table>
+</div>
+
+<!-- ✅ FULL SCRIPT BELOW -->
+<script>
+let rolls = [];
+let html5Qr = null;
+let vehicleHistory = [];
+let vehicleStarted = false;
+
+/* BEEP */
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(600, ctx.currentTime);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+  } catch (e) {}
+}
+
+/* START VEHICLE */
+function startVehicle() {
+  if (!vehicleNumber.value || !destination.value || !customer.value) {
+    alert("Enter Vehicle Number, Destination and Customer");
+    return;
+  }
+  if (vehicleStarted) return;
+
+  startTime.value = new Date().toLocaleString();
+  status.value = "Loading";
+  endTime.value = "";
+  rolls = [];
+  vehicleStarted = true;
+  refreshRollsTable();
+}
+
+/* ✅ FIXED QR SCANNER — UNLIMITED SCANS */
+async function startQR() {
+  const qrDiv = document.getElementById("qr-reader");
+  qrDiv.style.display = "block";
+
+  if (html5Qr) {
+    try { await html5Qr.stop(); await html5Qr.clear(); } catch (e) {}
+    html5Qr = null;
+  }
+
+  html5Qr = new Html5Qrcode("qr-reader");
+
+  const config = {
+    fps: 10,
+    qrbox: Math.min(250, window.innerWidth * 0.7),
+    aspectRatio: 1.0
+  };
+
+  html5Qr.start(
+    { facingMode: "environment" },
+    config,
+    qrCodeMessage => {
+      stopScanner();
+      parseQrText(qrCodeMessage);
+    },
+    () => {}
+  ).catch(err => {
+    alert("Camera error: " + err);
+  });
+}
+
+async function stopScanner() {
+  const qrDiv = document.getElementById("qr-reader");
+
+  if (html5Qr) {
+    try { await html5Qr.stop(); await html5Qr.clear(); } catch (e) {}
+    html5Qr = null;
+  }
+
+  qrDiv.style.display = "none";
+}
+
+/* ✅ UPDATED QR PARSER — NO AUTO-ADD */
+function parseQrText(text) {
+
+  function getValue(afterKey, nextKey) {
+    const start = text.indexOf(afterKey);
+    if (start === -1) return "";
+    const from = start + afterKey.length;
+    if (!nextKey) return text.substring(from).trim();
+    const end = text.indexOf(nextKey, from);
+    return end === -1 ? text.substring(from).trim() : text.substring(from, end).trim();
+  }
+
+  productName.value = getValue("Product Name :-", "Roll No :-");
+  rollNo.value      = getValue("Roll No :-", "Size :-");
+  size.value        = getValue("Size :-", "GSM :-");
+  gsm.value         = getValue("GSM :-", "MTRS :-");
+  mtr.value         = getValue("MTRS :-", "Gross Weight :-");
+  gross.value       = getValue("Gross Weight :-", "Net Weight :-");
+  net.value         = getValue("Net Weight :-", "SQ Mtrs :-");
+  sqm.value         = getValue("SQ Mtrs :-", "Operator Name :-");
+
+  tare.value = (parseFloat(gross.value || 0) - parseFloat(net.value || 0)).toFixed(2);
+
+  document.getElementById("loadedProductHeader").innerText =
+    productName.value ? "Product: " + productName.value : "";
+}
+
+/* ADD ROLL */
+function addRoll() {
+  const rno = rollNo.value.trim();
+  if (!rno) {
+    alert("Roll No required");
+    return;
+  }
+
+  const existingIndex = rolls.findIndex(r => r.rollNo === rno);
+  if (existingIndex !== -1) {
+    highlightDuplicateRow(existingIndex);
+    beep();
+    alert("This roll is already scanned!");
+    return;
+  }
+
+  rolls.push({
+    rollNo: rno,
+    mtr: parseFloat(mtr.value || 0),
+    gross: parseFloat(gross.value || 0),
+    tare: parseFloat(tare.value || 0),
+    net: parseFloat(net.value || 0),
+    sqm: parseFloat(sqm.value || 0)
+  });
+
+  rollNo.value = "";
+  mtr.value = "";
+  gross.value = "";
+  net.value = "";
+  tare.value = "";
+  sqm.value = "";
+
+  refreshRollsTable();
+}
+
+function highlightDuplicateRow(index) {
+  const rows = document.querySelectorAll("#rollsTable tr");
+  rows.forEach(r => r.classList.remove("duplicate-row"));
+  if (rows[index]) rows[index].classList.add("duplicate-row");
+}
+
+/* DELETE ROLL */
+function deleteRoll(i) {
+  rolls.splice(i, 1);
+  refreshRollsTable();
+}
+
+/* REFRESH ROLLS TABLE */
+function refreshRollsTable() {
+  const tbody = document.getElementById("rollsTable");
+  tbody.innerHTML = "";
+  rolls.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${i + 1}</td>
+      <td>${r.rollNo}</td>
+      <td>${r.mtr}</td>
+      <td>${r.gross}</td>
+      <td>${r.tare}</td>
+      <td>${r.net}</td>
+      <td>${r.sqm}</td>
+      <td><button class="delete-btn" onclick="deleteRoll(${i})">X</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+/* MARK AS LOADED */
+function markAsLoaded() {
+  if (!vehicleNumber.value || !destination.value || !customer.value) {
+    alert("Vehicle Number, Destination and Customer are required");
+    return;
+  }
+  if (rolls.length === 0) {
+    alert("No rolls added");
+    return;
+  }
+
+  endTime.value = new Date().toLocaleString();
+  status.value = "Loaded";
+
+  const record = {
+    id: Date.now(),
+    vehicleNumber: vehicleNumber.value,
+    destination: destination.value,
+    customer: customer.value,
+    productName: productName.value,
+    size: size.value,
+    gsm: gsm.value,
+    startTime: startTime.value,
+    rolls: rolls
+  };
+
+  vehicleHistory.push(record);
+  localStorage.setItem("vehicleHistory", JSON.stringify(vehicleHistory));
+  refreshHistoryTable();
+
+  alert("Vehicle marked as loaded");
+
+  vehicleStarted = false;
+  vehicleNumber.value = "";
+  destination.value = "";
+  customer.value = "";
+  productName.value = "";
+  size.value = "";
+  gsm.value = "";
+  startTime.value = "";
+  endTime.value = "";
+  status.value = "Loading";
+  rolls = [];
+  refreshRollsTable();
+}
+
+/* DOWNLOAD EXCEL */
+function downloadOnly() {
+  if (!vehicleNumber.value || !destination.value || !customer.value) {
+    alert("Vehicle details missing");
+    return;
+  }
+  if (rolls.length === 0) {
+    alert("No rolls added");
+    return;
+  }
+
+  const record = {
+    vehicleNumber: vehicleNumber.value,
+    destination: destination.value,
+    customer: customer.value,
+    productName: productName.value,
+    size: size.value,
+    gsm: gsm.value,
+    rolls: rolls
+  };
+
+  generateExcel(record);
+}
+
+function generateExcel(record) {
+  const wb = XLSX.utils.book_new();
+  const rollsData = record.rolls;
+
+  const totalMtr = rollsData.reduce((s, r) => s + r.mtr, 0);
+  const totalGross = rollsData.reduce((s, r) => s + r.gross, 0);
+  const totalTare = rollsData.reduce((s, r) => s + r.tare, 0);
+  const totalNet = rollsData.reduce((s, r) => s + r.net, 0);
+  const totalSqm = rollsData.reduce((s, r) => s + r.sqm, 0);
+
+  const data = [
+    ["DOMESTIC PKG"],
+    ["Select Item Description :-", record.productName],
+    [],
+    ["SIZE:", record.size, "", "GSM:", record.gsm],
+    ["TOTAL :-", "", "MTR", totalMtr, "GROSS WEIGHT", totalGross, "TARE WEIGHT", totalTare, "NET WEIGHT", totalNet, "SQ MTR", totalSqm],
+    [],
+    ["S.No.", "Roll No.", "MTR", "GROSS WEIGHT", "TARE WEIGHT", "NET WEIGHT", "SQ MTR"]
+  ];
+
+  rollsData.forEach((r, i) => {
+    data.push([i + 1, r.rollNo, r.mtr, r.gross, r.tare, r.net, r.sqm]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  XLSX.utils.book_append_sheet(wb, ws, "DOMESTIC PKG");
+
+  XLSX.writeFile(wb, `${record.destination}-${record.vehicleNumber}.xlsx`);
+}
+
+/* ✅ ADVANCED SEARCH */
+function searchHistory() {
+  const dateQ = searchDate.value.toLowerCase();
+  const custQ = searchCustomer.value.toLowerCase();
+  const destQ = searchDestination.value.toLowerCase();
+  const prodQ = searchProduct.value.toLowerCase();
+
+  const tbody = document.getElementById("historyTable");
+  tbody.innerHTML = "";
+
+  vehicleHistory
+    .filter(v => {
+      const dateMatch = v.startTime ? v.startTime.toLowerCase().includes(dateQ) : true;
+      const custMatch = v.customer.toLowerCase().includes(custQ);
+      const destMatch = v.destination.toLowerCase().includes(destQ);
+      const prodMatch = v.productName.toLowerCase().includes(prodQ);
+
+      return dateMatch && custMatch && destMatch && prodMatch;
+    })
+    .forEach((v, i) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${i + 1}</td>
+        <td>${v.vehicleNumber}</td>
+        <td>${v.destination}</td>
+        <td>${v.customer}</td>
+        <td>${v.productName}</td>
+        <td>${v.size}</td>
+        <td>${v.gsm}</td>
+        <td>${v.rolls.length}</td>
+        <td><button class="link-btn" onclick="openHistoryDetail(${v.id})">View Details</button></td>
+      `;
+      tbody.appendChild(tr);
+    });
+}
+
+function openHistoryDetail(id) {
+  window.location.href = "history_detail.html?id=" + id;
+}
+
+function loadHistoryFromStorage() {
+  const stored = localStorage.getItem("vehicleHistory");
+  vehicleHistory = stored ? JSON.parse(stored) : [];
+  refreshHistoryTable();
+}
+
+loadHistoryFromStorage();
+</script>
+
+</body>
+</html>

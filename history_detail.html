@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Vehicle Load Details</title>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    h1 { margin-bottom: 10px; }
+    label { display: inline-block; width: 140px; font-weight: bold; }
+    .field { margin-bottom: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #ccc; padding: 6px 8px; }
+    th { background: #f0f0f0; }
+    button { padding: 7px 14px; margin: 5px 5px 0 0; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+<h1>Vehicle Loaded Details</h1>
+
+<div id="vehicleInfo">
+  <div class="field"><label>Vehicle Number:</label> <span id="v_vehicleNumber"></span></div>
+  <div class="field"><label>Destination:</label> <span id="v_destination"></span></div>
+  <div class="field"><label>Customer:</label> <span id="v_customer"></span></div>
+  <div class="field"><label>Product Name:</label> <span id="v_productName"></span></div>
+  <div class="field"><label>Size:</label> <span id="v_size"></span></div>
+  <div class="field"><label>GSM:</label> <span id="v_gsm"></span></div>
+</div>
+
+<h3>Roll Details</h3>
+<table>
+  <thead>
+    <tr>
+      <th>S.No.</th>
+      <th>Roll No</th>
+      <th>MTR</th>
+      <th>Gross</th>
+      <th>Tare</th>
+      <th>Net</th>
+      <th>SQ Mtr</th>
+    </tr>
+  </thead>
+  <tbody id="rollsTable"></tbody>
+</table>
+
+<div style="margin-top:10px;">
+  <button onclick="downloadExcel()">Download Excel</button>
+  <button onclick="goBack()">Back to Main</button>
+</div>
+
+<script>
+let vehicleHistory = [];
+let currentVehicle = null;
+
+// ✅ Load history from localStorage
+function loadHistoryFromStorage() {
+  const stored = localStorage.getItem("vehicleHistory");
+  vehicleHistory = stored ? JSON.parse(stored) : [];
+}
+
+// ✅ Read URL parameter
+function getQueryParam(name) {
+  const params = new URLSearchParams(window.location.search);
+  return params.get(name);
+}
+
+// ✅ Initialize page
+function initPage() {
+  loadHistoryFromStorage();
+
+  const id = getQueryParam("id");
+  if (!id) {
+    alert("No vehicle selected");
+    return;
+  }
+
+  const vid = parseInt(id, 10);
+  currentVehicle = vehicleHistory.find(v => v.id === vid);
+
+  if (!currentVehicle) {
+    alert("Vehicle record not found");
+    return;
+  }
+
+  // Fill vehicle info
+  document.getElementById("v_vehicleNumber").textContent = currentVehicle.vehicleNumber;
+  document.getElementById("v_destination").textContent   = currentVehicle.destination;
+  document.getElementById("v_customer").textContent      = currentVehicle.customer;
+  document.getElementById("v_productName").textContent   = currentVehicle.productName;
+  document.getElementById("v_size").textContent          = currentVehicle.size;
+  document.getElementById("v_gsm").textContent           = currentVehicle.gsm;
+
+  // Fill rolls table
+  const tbody = document.getElementById("rollsTable");
+  tbody.innerHTML = "";
+
+  (currentVehicle.rolls || []).forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${i + 1}</td>
+      <td>${r.rollNo}</td>
+      <td>${r.mtr}</td>
+      <td>${r.gross}</td>
+      <td>${r.tare}</td>
+      <td>${r.net}</td>
+      <td>${r.sqm}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// ✅ Download Excel from history
+function downloadExcel() {
+  if (!currentVehicle) {
+    alert("No vehicle data");
+    return;
+  }
+
+  const wb = XLSX.utils.book_new();
+  const rollsData = currentVehicle.rolls || [];
+
+  const totalMtr   = rollsData.reduce((s, r) => s + r.mtr,   0);
+  const totalGross = rollsData.reduce((s, r) => s + r.gross, 0);
+  const totalTare  = rollsData.reduce((s, r) => s + r.tare,  0);
+  const totalNet   = rollsData.reduce((s, r) => s + r.net,   0);
+  const totalSqm   = rollsData.reduce((s, r) => s + r.sqm,   0);
+
+  const data = [
+    ["DOMESTIC PKG"],
+    ["Select Item Description :-", currentVehicle.productName],
+    [],
+    ["SIZE:", currentVehicle.size, "", "GSM:", currentVehicle.gsm],
+    ["TOTAL :-", "", "MTR", totalMtr, "GROSS WEIGHT", totalGross, "TARE WEIGHT", totalTare, "NET WEIGHT", totalNet, "SQ MTR", totalSqm],
+    [],
+    ["S.No.", "Roll No.", "MTR", "GROSS WEIGHT", "TARE WEIGHT", "NET WEIGHT", "SQ MTR"]
+  ];
+
+  rollsData.forEach((r, i) => {
+    data.push([i + 1, r.rollNo, r.mtr, r.gross, r.tare, r.net, r.sqm]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  XLSX.utils.book_append_sheet(wb, ws, "DOMESTIC PKG");
+
+  XLSX.writeFile(wb, `${currentVehicle.destination}-${currentVehicle.vehicleNumber}.xlsx`);
+}
+
+// ✅ Back button
+function goBack() {
+  window.location.href = "index.html";
+}
+
+initPage();
+</script>
+
+</body>
+</html>
